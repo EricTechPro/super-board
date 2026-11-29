@@ -44,7 +44,16 @@
 #   { "40": { "number": 40, "title": "…", "state": "OPEN",
 #             "blockers": [32,36], "openBlockers": [32],
 #             "parseable": true, "humanGated": false, "runnable": false, "why": "",
-#             "needsYou": false, "needsYouDone": false } }
+#             "needsYou": false, "needsYouDone": false,
+#             "releaseLine": "blocked-by: 32, 36" } }
+#
+# `releaseLine` — the line a lane ends its comment with when it moves the card
+# out of Blocked or back to Ready (block-template.md → "Leaving Blocked"): the
+# body's `## Blocked by` issues, or `blocked-by: none`. A 🙋 block leaves
+# `blocked-by: -` as the newest line, and that line outlives the block:
+# without a release line the card sits in Ready, read as human-gated, and is
+# never planned. null when the body's section is unreadable — the card
+# then stays gated until a person fixes the ticket.
 #
 # `needsYou` — the newest Block comment carries the 🙋 reason tag, or the issue
 # has the `needs-you` label: a human-only command is waiting (block-template.md).
@@ -134,6 +143,8 @@ echo "$ISSUES" | jq --arg only "$ONLY" '
   # `blocked-by: -` is NOT "no blockers". It means nothing on this board clears
   # it — a credentials, permissions or product-decision block — so the card is
   # parseable AND deliberately not runnable. Only a person moves it.
+  # `blocked-by: none` is "no blockers": the release line of a card whose body
+  # names none.
   def comment_line:
     [ (.comments.nodes // .comments // [])[]
       | (.body // "") | split("\n")[]
@@ -154,17 +165,7 @@ echo "$ISSUES" | jq --arg only "$ONLY" '
       | . as $i
       | ($i.body | section) as $sec
       | ($i | comment_line) as $cl
-      | ( if $cl != null then
-            ( $cl | capture("blocked-by:[ \t]*(?<v>.*)$"; "i").v | gsub("[ \t]"; "") ) as $v
-            | if $v == "-" or $v == "" then
-                { parseable: true, blockers: [], human_gated: true, why: "" }
-              elif ($v | test("^[0-9]+(,[0-9]+)*$")) then
-                { parseable: true, blockers: ($v / "," | map(tonumber)), human_gated: false, why: "" }
-              else
-                { parseable: false, blockers: [], human_gated: false,
-                  why: ("the `blocked-by:` line reads \"" + $v + "\" — it must be issue numbers alone, or `-`") }
-              end
-          elif $sec == null then
+      | ( if $sec == null then
             { parseable: false, blockers: [], human_gated: false,
               why: "no `## Blocked by` section — silence is not the same as None" }
           elif ($sec | blank) then
@@ -180,7 +181,20 @@ echo "$ISSUES" | jq --arg only "$ONLY" '
           else
             { parseable: false, blockers: [], human_gated: false,
               why: "`## Blocked by` section has no `- #N` bullets and no `- None.`" }
-          end ) as $p
+          end ) as $body
+      | ( if $cl != null then
+            ( $cl | capture("blocked-by:[ \t]*(?<v>.*)$"; "i").v | gsub("[ \t]"; "") ) as $v
+            | if $v == "-" or $v == "" then
+                { parseable: true, blockers: [], human_gated: true, why: "" }
+              elif ($v | ascii_downcase) == "none" then
+                { parseable: true, blockers: [], human_gated: false, why: "" }
+              elif ($v | test("^[0-9]+(,[0-9]+)*$")) then
+                { parseable: true, blockers: ($v / "," | map(tonumber)), human_gated: false, why: "" }
+              else
+                { parseable: false, blockers: [], human_gated: false,
+                  why: ("the `blocked-by:` line reads \"" + $v + "\" — it must be issue numbers alone, `none`, or `-`") }
+              end
+          else $body end ) as $p
       | ( [ $p.blockers[] | select(. as $b | $open | index($b)) ] ) as $stillOpen
       | { number: $i.number, title: $i.title, state: $i.state,
           blockers: $p.blockers, openBlockers: $stillOpen,
@@ -189,7 +203,10 @@ echo "$ISSUES" | jq --arg only "$ONLY" '
           runnable: ($p.parseable and ($p.human_gated | not) and (($stillOpen | length) == 0)),
           why: $p.why,
           needsYou: ($i | needs_you),
-          needsYouDone: false }
+          needsYouDone: false,
+          releaseLine: ( if ($body.parseable | not) then null
+                         elif ($body.blockers | length) == 0 then "blocked-by: none"
+                         else "blocked-by: " + ($body.blockers | map(tostring) | join(", ")) end ) }
     ]
   | ( if $filter == null then . else map(select(.number as $n | $filter | index($n))) end )
   | INDEX(.number | tostring)' | python3 "$(dirname "${BASH_SOURCE[0]}")/super-board-approval.py" --deps --repo "$APPROVAL_REPO"

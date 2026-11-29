@@ -53,7 +53,8 @@ PHASE 2 — Read the project, then ask "do I understand it?"
 PHASE 3 — Scan summary (flag only what needs work)
   ├─ Score each issue (silent pass): clear / vague / missing
   ├─ Show one-line goal: "🎯 What this board is collectively trying to do: ..."
-  └─ Show flagged count + IDs: "4 issues need your attention: #12, #19, #23, #31"
+  ├─ Show flagged count + IDs: "4 issues need your attention: #12, #19, #23, #31"
+  └─ Print the dependency-chain report (see "Dependency chains"; a warning, never a flag)
 
 PHASE 4 — Deep-dive flagged issues (skill-routed, PM voice, one at a time)
 
@@ -161,6 +162,44 @@ What lint does: hold the ticket with ❓ (Blocked, `block-template.md`, reason "
 first") and offer to split it with `/to-tickets` into vertical slices — each slice thin end to end,
 independently mergeable, under the cap, with its own ACs and a `## Blocked by` line. The original
 ticket closes, or becomes the first slice, once the user approves the split.
+
+## Dependency chains — a board warning (Phase 3)
+
+The wave planner starts a card only when every issue blocking it has closed. A card's blockers
+are what `super-board-deps.sh` reads: its newest `blocked-by:` comment line, else its
+`## Blocked by` section. Tickets written so that each blocks the next run one card per wave, and
+each card takes hours. Lint lists every such chain deeper than the limit before the run, while
+it can still be reordered. It sees only links that exist when lint runs: a `blocked-by:` line
+the pre-flight adds during a run, or a wait on a human merge gate, does not show here.
+
+```bash
+d=$(mktemp -d)
+if bash .claude/bin/super-board-deps.sh --repo <owner/name> > "$d/deps.json"; then
+  items=()
+  bash .claude/bin/super-board-card.sh --config <cfg> items > "$d/items.json" \
+    && items=(--items "$d/items.json") \
+    || echo "super-board-card.sh items failed: could-start-now counts every open issue"
+  python3 .claude/bin/super-board-chains.py --config <cfg> --deps "$d/deps.json" "${items[@]}"
+  echo "super-board-chains.py exit $?"
+else
+  echo "super-board-deps.sh exit $?: skip the chain report"
+fi
+```
+
+Print the report as it comes. It reads every open issue, on the board or not. It lists every
+chain longer than `lint.max_chain_depth` cards (config, default 3), issue numbers in the order
+they must land: for each blocker link, the longest chain through it, so two deep chains
+that meet at one card are both listed. Then it prints the board's longest chain, how many cards
+could start now (no open blocker, and in Ready or Blocked: the cards the planner starts or
+sweeps back to Ready), the cards stuck in or behind a blocker cycle, and a suggestion to split
+or reorder.
+
+It is a **warning**. It never flags, holds or edits a card, and it always exits 0 on a readable
+board, so a long chain never fails lint. If the user wants a chain shortened, rewrite the
+`## Blocked by` lines (criterion 13 format) and, on a card that has a `blocked-by:` comment line,
+post a new one too, since the newest line wins; or split a card with `/to-tickets`. One issue at
+a time in Phase 4. Exit 64 means a bad input or a bad `lint.max_chain_depth`: say so and carry on.
+`super-board-deps.sh` exit 79 means GitHub is unavailable: skip the report and say why.
 
 ## Phase 4 — skill routing
 

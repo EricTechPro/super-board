@@ -129,6 +129,12 @@ case "$1 $2" in
       if grep -q '^pr merge' "$GH_LOG"; then state="${STUB_STATE_AFTER:-OPEN}"; oid="${STUB_OID_AFTER:-$STUB_OID}"; fi
       jq -n --arg state "$state" --arg head "$oid" '{state:$state,headRefOid:$head,mergeCommit:(if $state=="MERGED" then {oid:$head} else null end)}'; exit 0 ;;
     esac
+    case "$*" in *closingIssuesReferences,headRefName*)
+      [ "${STUB_LINKS_FAIL:-0}" = 0 ] || exit 1
+      links='{"closingIssuesReferences":[],"headRefName":"feat"}'
+      printf '%s
+' "${STUB_LINKS:-$links}"; exit 0 ;;
+    esac
     case "$*" in *labels*)
       if [ -n "${STUB_META_AFTER:-}" ] && [ -f "$STUB_VERIFIED" ]; then printf '%s\n' "$STUB_META_AFTER"; exit 0; fi
       if [ -n "${STUB_META:-}" ]; then printf '%s\n' "$STUB_META"; else echo '{"files":[],"labels":[],"body":"","additions":0,"deletions":0,"changedFiles":0}'; fi
@@ -136,6 +142,8 @@ case "$1 $2" in
     oid="$STUB_OID"; grep -q '^pr merge' "$GH_LOG" && oid="${STUB_OID_AFTER:-$STUB_OID}"
     echo "feat $oid" ;;
   "pr merge") exit "${STUB_MERGE_RC:-0}" ;;
+  "issue view") none='{"labels":[]}'; printf '%s
+' "${STUB_ISSUE:-$none}" ;;
   "pr diff")
     [ "${STUB_DIFF_FAIL:-0}" = 0 ] || exit 1
     if [ -n "${STUB_DIFF:-}" ]; then printf '%b' "$STUB_DIFF"; exit 0; fi
@@ -151,6 +159,10 @@ for i, f in enumerate(m.get('files', [])):
         print(''.join('-old\n' for _ in range(removed)) + ''.join('+new\n' for _ in range(added)), end='')
 DIFF
     ;;
+  "api repos/"*/check-runs*)
+    none='[{"total_count":0,"check_runs":[]}]'
+    printf '%s
+' "${STUB_CHECKS:-$none}" ;;
   "api graphql")
     jq -n --arg head "$STUB_OID" '[{data:{repository:{defaultBranchRef:{name:"main"},pullRequest:{headRefOid:$head,state:"OPEN",baseRefName:"main",body:"",closingIssuesReferences:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[{number:42,repository:{nameWithOwner:"x/y"}}]}}}}}]' ;;
   "api --paginate")
@@ -269,6 +281,36 @@ RC=0; OUT=$(STUB_OID="$SHA" STUB_META="$(meta money src/x.ts)" gate --expect-hea
 [ "$RC" -eq 7 ] || fail "a money label should exit 7, got $RC"
 echo "$OUT" | grep -q "^human-gate: money — label money" || fail "exit 7 must name the category, got: $OUT"
 grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted on a human-gated PR"
+teardown
+
+# 14b — an `auth` label on the issue the PR closes gates the PR too, found from
+#       the closing references or the branch's issue-<N>- prefix; a linked-issue
+#       read that keeps failing halts the run instead of merging.
+head_setup
+RC=0; OUT=$(STUB_OID="$SHA" STUB_LINKS='{"closingIssuesReferences":[{"number":41}],"headRefName":"feat"}'   STUB_ISSUE='{"labels":[{"name":"auth"}]}' STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" 2>/dev/null) || RC=$?
+[ "$RC" -eq 7 ] || fail "an auth label on the closed issue should exit 7, got $RC"
+echo "$OUT" | grep -q "^human-gate: auth — label auth on issue #41" || fail "exit 7 must name the linked issue, got: $OUT"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted when the closed issue is human-gated"
+RC=0; STUB_OID="$SHA" STUB_LINKS='{"closingIssuesReferences":[],"headRefName":"issue-41-x"}'   STUB_ISSUE='{"labels":[{"name":"money"}]}' STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 7 ] || fail "a money label on the branch's issue should exit 7, got $RC"
+RC=0; SB_GITHUB_RETRY_DELAY=0 STUB_OID="$SHA" STUB_LINKS_FAIL=1 STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 79 ] || fail "a failed linked-issue read must halt the run (79), got $RC"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted when linked issues are unreadable"
+teardown
+
+# 14c — a red GitHub check on the pinned head stops the merge after the gate's own
+#       proof (exit 11, the check named); a check still running past
+#       --checks-timeout leaves it for the next wave (exit 12).
+head_setup
+red='[{"total_count":1,"check_runs":[{"name":"frontend","status":"completed","conclusion":"failure","html_url":"https://github.com/acme/widgets/actions/runs/1/job/2"}]}]'
+RC=0; OUT=$(STUB_OID="$SHA" STUB_CHECKS="$red" gate --expect-head "$SHA" 2>/dev/null) || RC=$?
+[ "$RC" -eq 11 ] || fail "a failed GitHub check should exit 11, got $RC"
+echo "$OUT" | grep -q "^ci-check: frontend — failure" || fail "exit 11 must name the check, got: $OUT"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted while a check is red"
+busy='[{"total_count":1,"check_runs":[{"name":"frontend","status":"in_progress","conclusion":null}]}]'
+RC=0; STUB_OID="$SHA" STUB_CHECKS="$busy" gate --expect-head "$SHA" --checks-timeout 0 >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 12 ] || fail "a check still running at the limit should exit 12, got $RC"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted while a check is running"
 teardown
 
 # 15 — an auth path, by glob; merge_policy.default human; a diff over auto_max_lines.

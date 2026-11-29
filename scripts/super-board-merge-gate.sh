@@ -48,7 +48,8 @@
 # Usage:
 #   super-board-merge-gate.sh --config <config.json> --pr <number>
 #                             [--expect-head <sha>] [--subject <title>] [--body-file <md>]
-#                             [--lock-timeout 1800] [--stale-after 5400] [--dry-run]
+#                             [--lock-timeout 1800] [--stale-after 5400]
+#                             [--checks-timeout 900] [--checks-poll 30] [--dry-run]
 #
 # `--expect-head` is the PR head commit the Reviewer actually reviewed and
 # tested (its `headRefOid` when review passed). The gate pins everything to one
@@ -67,6 +68,10 @@
 # lock legitimately held for 20 minutes by a slow verification run — which is
 # exactly the merge it was waiting politely for.
 #
+# `--checks-timeout` is how long the gate waits, after its own verification, for
+# GitHub check runs on the pinned head that are still running; `--checks-poll` is
+# the seconds between reads. See "GitHub checks" below.
+#
 # Exit codes, all meaningful to the caller:
 #   0  merged
 #   2  verification failed — branch needs a rebase pass, NOT a Blocked card
@@ -82,6 +87,12 @@
 #      card → Blocked with the 🙋 template: the human reviews and merges it, or
 #      comments "done" after its pinned request to approve — the next wave re-runs
 #      the gate, which then skips the policy check and merges.
+#  11  a GitHub check run on the pinned head failed (any conclusion but success,
+#      neutral or skipped). Stdout lists each `ci-check: <name> — <conclusion> · <url>`.
+#      Nothing migrated, nothing merged; card → QA with a Block comment naming it
+#  12  a GitHub check run was still running after --checks-timeout. Stdout lists
+#      each `ci-check: <name> — still <status> after the <N>s wait · <url>`. Nothing
+#      migrated, nothing merged; the card stays in Review and the next wave retries
 #   9  verification-readiness: repair config.verify_commands and restart; preserve
 #      card/worktree/approval state. Never bounce to Build or retry a rebase.
 #   79 required GitHub evidence unavailable: local run halt; preserve card and
@@ -102,7 +113,8 @@
 #   migrations:   { globs, allowed_envs, target_env, commands: {<env>: cmd},
 #                   human_steps }
 #
-# Detection reads the PR's labels, changed paths and the diff's ADDED lines
+# Detection reads the PR's labels, the labels of every issue it closes, its
+# changed paths and the diff's ADDED lines
 # (keywords, case-insensitive). The policy is checked before verification — a
 # card a human will merge does not need the gate's build proof spent on it —
 # and migrations run after verification, inside the lock, right before the
@@ -113,7 +125,7 @@ export SB_GITHUB_READ_STRICT=1
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GITHUB_READ="$HERE/super-board-github-read.py"
 
-CONFIG=""; PR=""; LOCK_TIMEOUT=1800; STALE_AFTER=""; DRY=0; EXPECT_HEAD=""; SUBJECT=""; MSG_FILE=""
+CONFIG=""; PR=""; LOCK_TIMEOUT=1800; STALE_AFTER=""; CHECKS_TIMEOUT=900; CHECKS_POLL=30; DRY=0; EXPECT_HEAD=""; SUBJECT=""; MSG_FILE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --config)        CONFIG="$2"; shift 2 ;;
@@ -123,20 +135,25 @@ while [ $# -gt 0 ]; do
     --body-file)     MSG_FILE="$2"; shift 2 ;;
     --lock-timeout)  LOCK_TIMEOUT="$2"; shift 2 ;;
     --stale-after)   STALE_AFTER="$2"; shift 2 ;;
+    --checks-timeout) CHECKS_TIMEOUT="$2"; shift 2 ;;
+    --checks-poll)   CHECKS_POLL="$2"; shift 2 ;;
     --dry-run)       DRY=1; shift ;;
     *) echo "unknown arg: $1" >&2; exit 64 ;;
   esac
 done
 [ -n "$CONFIG" ] && [ -e "$CONFIG" ] || { echo "config not found: ${CONFIG:-<unset>}" >&2; exit 66; }
 [ -n "$PR" ] || { echo "--pr <number> is required" >&2; exit 64; }
+[[ "$CHECKS_TIMEOUT" =~ ^[0-9]+$ ]] || { echo "--checks-timeout must be whole seconds: $CHECKS_TIMEOUT" >&2; exit 64; }
+[[ "$CHECKS_POLL" =~ ^[1-9][0-9]*$ ]] || { echo "--checks-poll must be at least 1 second: $CHECKS_POLL" >&2; exit 64; }
 [ -z "$MSG_FILE" ] || [ -r "$MSG_FILE" ] || { echo "--body-file not readable: $MSG_FILE" >&2; exit 66; }
 # A lock is presumed abandoned only well past the point a caller stops waiting,
 # so a slow-but-alive merge is never stolen from. The floor matters as much as
 # the multiple: an impatient caller (say --lock-timeout 6 in a test) would
 # otherwise outlive 3x its own wait and reap a lock that was never abandoned.
-# Nothing this gate does legitimately exceeds half an hour, so half an hour is
-# the earliest anything may be presumed dead.
-STALE_FLOOR=1800
+# Verification plus the wait for GitHub checks (--checks-timeout, 900 s by
+# default) stays well under an hour, so an hour is the earliest anything may be
+# presumed dead.
+STALE_FLOOR=3600
 if [ -z "$STALE_AFTER" ]; then
   STALE_AFTER=$(( LOCK_TIMEOUT * 3 ))
   [ "$STALE_AFTER" -lt "$STALE_FLOOR" ] && STALE_AFTER="$STALE_FLOOR"
@@ -230,7 +247,8 @@ else
 fi
 
 # ---- merge policy + migration plan ----------------------------------------
-# One read of the PR's labels, paths, size and body plus its diff, classified by
+# One read of the PR's labels, paths, size and body, the labels of the issues it
+# closes, and its diff, classified by
 # super-board-merge-policy.py (beside this script). Unreadable → human: a policy
 # the gate cannot evaluate must not default to "merge".
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -238,6 +256,26 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 META=$(mktemp); DIFF=$(mktemp)
 python3 "$GITHUB_READ" --kind metadata -- pr view "$PR" ${REPO:+--repo "$REPO"} --json labels,files,additions,deletions,changedFiles,body > "$META"
 python3 "$GITHUB_READ" --kind diff --meta "$META" -- pr diff "$PR" ${REPO:+--repo "$REPO"} > "$DIFF"
+# The ticket's labels count as the PR's. A lane labels the issue `auth` or `money`
+# and rarely copies the label to the PR, so an `auth` ticket's PR with no labels and
+# no auth path merged without the owner. The closed issues are the PR's
+# closing references plus its branch's `issue-<N>-` prefix. Unreadable → human.
+link_issue_labels() {
+  local links nums n one acc='[]'
+  links=$(python3 "$GITHUB_READ" --kind json -- pr view "$PR" ${REPO:+--repo "$REPO"} --json closingIssuesReferences,headRefName) || return 1
+  # One space-separated line with no newline: jq on Windows ends lines with CRLF.
+  nums=$(echo "$links" | jq -j '([.closingIssuesReferences[]?.number]
+      + [.headRefName | capture("^issue-(?<n>[0-9]+)-")? | .n | tonumber]) | unique | map(tostring) | join(" ")') || return 1
+  for n in $nums; do
+    one=$(python3 "$GITHUB_READ" --kind json -- issue view "$n" ${REPO:+--repo "$REPO"} --json labels) || return 1
+    acc=$(echo "$one" | jq -c --argjson acc "$acc" --argjson n "$n" '$acc + [.labels[] | {issue: $n, name: .name}]') || return 1
+  done
+  jq --argjson l "$acc" '. + {linkedIssueLabels: $l}' "$META" > "$META.linked" && mv "$META.linked" "$META"
+}
+link_issue_labels || {
+  python3 "$GITHUB_READ" --check || exit $?
+  echo "human-gate: policy — could not read the labels of the issues this PR closes"
+  say "linked issue labels unreadable — a human merges this one"; exit 7; }
 PLAN=$(python3 "$HERE/super-board-merge-policy.py" --config "$CONFIG" --meta "$META" --diff "$DIFF") || {
   echo "human-gate: policy — could not classify the PR (unreadable metadata)"
   say "merge policy could not be evaluated — a human merges this one"; exit 7; }
@@ -289,6 +327,45 @@ for cmd in "${VERIFY[@]}"; do
 done
 say "verified green against ${BASE} (${#VERIFY[@]} command(s))"
 
+# ---- GitHub checks (after the gate's own proof, before migrations) ---------
+# The gate's verify_commands are not the repo's CI. PRs merged while a CI check
+# was red on each, because nothing here read it. Read the check runs on the
+# pinned head (GitHub returns the latest run of each check) and merge only when
+# every one passed. A failure stops at once; a check still running is re-read
+# every CHECKS_POLL seconds until CHECKS_TIMEOUT. Every check run counts, not only
+# branch-protection "required" ones: many repos mark none required, and a red
+# check that is not required is still red. A head with no check runs at all has
+# nothing red and merges as before.
+ci_checks() {
+  local slug="$REPO" pages runs bad still start=$SECONDS
+  [ -n "$slug" ] || slug='{owner}/{repo}'
+  while :; do
+    pages=$(python3 "$GITHUB_READ" --kind array -- api "repos/${slug}/commits/${HEAD_SHA}/check-runs?per_page=100" --paginate --slurp) || return $?
+    runs=$(echo "$pages" | jq -c '[.[].check_runs[]] | if all(type == "object") then . else error("a check run is not an object") end') || return 1
+    bad=$(echo "$runs" | jq -r '.[] | select(.status == "completed" and (.conclusion | IN("success", "neutral", "skipped") | not))
+      | "ci-check: \(.name) — \(.conclusion // "no conclusion") · \(.html_url // "-")"' | tr -d '\r') || return 1
+    if [ -n "$bad" ]; then
+      echo "$bad"
+      say "a GitHub check failed on ${HEAD_SHA}; no merge — card → QA"
+      return 11
+    fi
+    still=$(echo "$runs" | jq -r --arg s "$CHECKS_TIMEOUT" '.[] | select(.status != "completed")
+      | "ci-check: \(.name) — still \(.status) after the \($s)s wait · \(.html_url // "-")"' | tr -d '\r') || return 1
+    if [ -z "$still" ]; then
+      say "GitHub checks green on ${HEAD_SHA} ($(echo "$runs" | jq length) check run(s))"
+      return 0
+    fi
+    if [ $(( SECONDS - start )) -ge "$CHECKS_TIMEOUT" ]; then
+      echo "$still"
+      say "GitHub checks still running after ${CHECKS_TIMEOUT}s; no merge — card stays in Review"
+      return 12
+    fi
+    sleep "$CHECKS_POLL"
+  done
+}
+python3 "$GITHUB_READ" --check
+ci_checks || exit $?
+
 python3 "$GITHUB_READ" --check
 
 # ---- migrations (inside the lock, after the build proof) -------------------
@@ -327,6 +404,7 @@ if [ "$APPROVED" = true ]; then
   # Code remains pinned; body-declared human steps and config can change without
   # a commit. Reclassify them too instead of reusing the old approval scope.
   python3 "$GITHUB_READ" --kind metadata -- pr view "$PR" ${REPO:+--repo "$REPO"} --json labels,files,additions,deletions,changedFiles,body > "$META"
+  link_issue_labels || { python3 "$GITHUB_READ" --check || exit $?; say "human approval scope could not be refreshed"; exit 7; }
   PLAN=$(python3 "$HERE/super-board-merge-policy.py" --config "$CONFIG" --meta "$META" --diff "$DIFF") || {
     say "human approval scope could not be refreshed"; exit 7; }
   approval_check

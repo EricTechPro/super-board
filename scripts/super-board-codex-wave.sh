@@ -63,7 +63,7 @@ readiness = launcher.with_name('super-board-verification-ready.py')
 if subprocess.run([sys.executable, str(readiness), '--config', str(config_path)]).returncode:
     result = json.dumps({'cards': [dict(number=c['number'], finalStatus='halted', lastLane='none',
                                        column=c['status'], detail='verification-readiness: repair verify_commands and restart explicitly',
-                                       prUrl=None, priorFindings=None, lanesRun='none:halted') for c in cards], 'halted': True})
+                                       prUrl=None, priorFindings=None, truthCheck=None, lanesRun='none:halted') for c in cards], 'halted': True})
     if output_path:
         output_path.write_text(result + '\n')
     print(result)
@@ -86,7 +86,7 @@ else:
     detail = 'skills-readiness: missing ' + ', '.join(dict.fromkeys(e['name'] for e in skills['entries'] if e['status'] == 'missing'))
 if code:
     result = json.dumps(dict(cards=[dict(number=c['number'], finalStatus='halted', lastLane='none', column=c['status'],
-                                       detail=detail, prUrl=None, priorFindings=None, lanesRun='none:halted') for c in cards], halted=True))
+                                       detail=detail, prUrl=None, priorFindings=None, truthCheck=None, lanesRun='none:halted') for c in cards], halted=True))
     if output_path:
         output_path.write_text(result + '\n')
     print(result)
@@ -180,7 +180,7 @@ def run_card(card):
         halted.set()
         return dict(number=card['number'], finalStatus='halted', lastLane='none', column=card['status'],
                     detail='run halted while grading; preserve claims and worktrees', prUrl=None,
-                    priorFindings=None, lanesRun='none:halted')
+                    priorFindings=None, truthCheck=None, lanesRun='none:halted')
     labels = [str(label).lower() for label in card.get('labels', [])]
     first = card.get('lane') or ('qa' if 'qa' in labels else 'build')
     entry = 'review' if card['status'] == 'Review' else 'qa' if card['status'] == 'QA' else first
@@ -259,7 +259,7 @@ def run_card(card):
     last = history[-1]
     return dict(number=card['number'], finalStatus=last['status'], lastLane=last['lane'],
                 column=last['column'], detail=last['detail'], prUrl=last.get('prUrl'),
-                priorFindings=last.get('priorFindings'),
+                priorFindings=last.get('priorFindings'), truthCheck=last.get('truthCheck'),
                 lanesRun=' → '.join(f"{item['lane']}:{item['status']}" for item in history))
 
 try:
