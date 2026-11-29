@@ -159,6 +159,10 @@ for i, f in enumerate(m.get('files', [])):
         print(''.join('-old\n' for _ in range(removed)) + ''.join('+new\n' for _ in range(added)), end='')
 DIFF
     ;;
+  "api repos/"*/check-runs*)
+    none='[{"total_count":0,"check_runs":[]}]'
+    printf '%s
+' "${STUB_CHECKS:-$none}" ;;
   "api graphql")
     jq -n --arg head "$STUB_OID" '[{data:{repository:{defaultBranchRef:{name:"main"},pullRequest:{headRefOid:$head,state:"OPEN",baseRefName:"main",body:"",closingIssuesReferences:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[{number:42,repository:{nameWithOwner:"x/y"}}]}}}}}]' ;;
   "api --paginate")
@@ -292,6 +296,21 @@ RC=0; STUB_OID="$SHA" STUB_LINKS='{"closingIssuesReferences":[],"headRefName":"i
 RC=0; SB_GITHUB_RETRY_DELAY=0 STUB_OID="$SHA" STUB_LINKS_FAIL=1 STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" >/dev/null 2>&1 || RC=$?
 [ "$RC" -eq 79 ] || fail "a failed linked-issue read must halt the run (79), got $RC"
 grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted when linked issues are unreadable"
+teardown
+
+# 14c — a red GitHub check on the pinned head stops the merge after the gate's own
+#       proof (exit 11, the check named); a check still running past
+#       --checks-timeout leaves it for the next wave (exit 12).
+head_setup
+red='[{"total_count":1,"check_runs":[{"name":"frontend","status":"completed","conclusion":"failure","html_url":"https://github.com/acme/widgets/actions/runs/1/job/2"}]}]'
+RC=0; OUT=$(STUB_OID="$SHA" STUB_CHECKS="$red" gate --expect-head "$SHA" 2>/dev/null) || RC=$?
+[ "$RC" -eq 11 ] || fail "a failed GitHub check should exit 11, got $RC"
+echo "$OUT" | grep -q "^ci-check: frontend — failure" || fail "exit 11 must name the check, got: $OUT"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted while a check is red"
+busy='[{"total_count":1,"check_runs":[{"name":"frontend","status":"in_progress","conclusion":null}]}]'
+RC=0; STUB_OID="$SHA" STUB_CHECKS="$busy" gate --expect-head "$SHA" --checks-timeout 0 >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 12 ] || fail "a check still running at the limit should exit 12, got $RC"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted while a check is running"
 teardown
 
 # 15 — an auth path, by glob; merge_policy.default human; a diff over auto_max_lines.
