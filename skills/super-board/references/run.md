@@ -413,7 +413,10 @@ Every comment that moves the card to Ready, from any step below, ends with the c
    - Re-run the test command Tester used (recorded in Tester's PR handoff comment as `Local tests:` line).
    - Tests green → continue to step 6.
    - Tests red → open new `[qa]`-prefixed PR thread quoting the failure output, move card Review → QA with `loop:rebuild-N`, exit. Tester wrote a broken suite; QA owns the fix.
-6. **Adversarial mode** (per `truth_gate`): when triggered, spawn 2 sub-agents in parallel:
+6. **Adversarial mode** (per `truth_gate`): when triggered, 2 roles check the PR in parallel, each
+   in its own agent. In a workflow wave the wave starts them before the review lane (lane agents
+   cannot start sub-agents) and hands their results to the Reviewer, which uses them and never
+   runs the check inline; elsewhere the Reviewer spawns them as sub-agents:
    - **Code-grounder** — verify cited file:line still exists and matches claims.
    - **Historian** — `git blame` the changed lines, check for ADRs / prior incidents.
    - **Budget cap (added 2026-05-22): each sub-agent ≤50 gh calls.** Prefer local `git blame` / `git log` over `gh api graphql`. If a sub-agent needs >50 calls to reach confidence, it returns `confidence: "insufficient_data"` and the Reviewer flags the card as 🛡 truth-check inconclusive instead of burning the shared quota. See `rate-limit-etiquette.md`.

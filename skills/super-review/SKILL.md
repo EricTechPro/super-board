@@ -418,9 +418,16 @@ Activated per `config.truth_gate`:
 - `non-trivial` (default) — diff ≥10 lines OR labels in `{security, migration, payments, auth}` trigger adversarial.
 - `always` — every card.
 
-When activated, spawn 2 sub-agents in parallel:
+When activated, 2 roles run in parallel, each as its own agent:
 - **Code-grounder.** Verify cited file:line still exists and matches claims.
 - **Historian.** `git blame` the changed lines; check for ADRs / prior incidents.
+
+**Who starts them.** In a super-board workflow wave, lane agents have no tool that starts
+sub-agents, so `super-board-wave.js` starts both roles as their own agents before the review
+lane, with this brief, and puts their results in the Reviewer's prompt. The Reviewer uses those
+results and never runs the check inline. A role with no result, or one pinned to another head,
+leaves the card in Review for the next wave. Run standalone, the Reviewer spawns the 2 sub-agents
+itself.
 
 **Use this brief verbatim.** Fill the `<…>` slots; do not reword, add or drop lines. A
 reviewer that wrote its own brief once told the sub-agents over-engineering was blocking,

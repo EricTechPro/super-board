@@ -32,7 +32,7 @@ if os.environ.get('SB_CODEX_TEST_INVALID'):
 elif os.environ.get('SB_CODEX_TEST_RESULT'):
     output.write_text(os.environ['SB_CODEX_TEST_RESULT'])
 else:
-    output.write_text(json.dumps(dict(status=status, column=column, detail=os.environ.get('SB_CODEX_TEST_DETAIL', 'stub lane result'), prUrl=None, branch=None, priorFindings=None)))
+    output.write_text(json.dumps(dict(status=status, column=column, detail=os.environ.get('SB_CODEX_TEST_DETAIL', 'stub lane result'), prUrl=None, branch=None, priorFindings=None, truthCheck=None)))
 print('codex log noise must not appear in result stdout')
 with open(os.environ['SB_CODEX_TEST_LOG'], 'a') as log:
     fcntl.flock(log, fcntl.LOCK_EX)

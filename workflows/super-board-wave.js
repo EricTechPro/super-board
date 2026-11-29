@@ -7,6 +7,7 @@ export const meta = {
     { title: 'Classify', detail: 'haiku router: kind (feature | bug | qa) + complexity per Ready card' },
     { title: 'Build', detail: 'Builder lifecycle (run.md): worktree, branch, draft PR' },
     { title: 'QA', detail: 'Tester lifecycle (run.md): test plan, evidence, screenshots' },
+    { title: 'Truth check', detail: 'Code-grounder + Historian, one agent each, before the Reviewer (super-review → Adversarial mode)' },
     { title: 'Review', detail: 'Reviewer lifecycle (run.md): gates, rerun tests, merge' },
   ],
 }
@@ -72,6 +73,8 @@ const STAGE_SCHEMA = {
     detail: { type: 'string' },
     prUrl: { type: 'string' },
     branch: { type: 'string' },
+    // Review lane only: how the truth check reached this review (see TRUTH_ROLES).
+    truthCheck: { type: 'string', enum: ['separate-agents', 'skipped-by-gate', 'missing'] },
     // Review lane only, on a re-review: how round 1 graded the prior report.
     priorFindings: {
       type: 'object',
@@ -119,8 +122,6 @@ const REVIEW_MEMORY = [
   `Class every finding Gap / Bug / Verification miss / Scope drift / Over-engineering, and list what you verified correct.`,
   // Simplest-solution pass (super-review step 3): Should fix at most, never a bounce on its own.
   `Run ponytail:ponytail-review on the merge-base diff (inline ladder if the plugin is absent); Over-engineering never blocks merge alone.`,
-  // Truth-check brief is fixed (super-review → Adversarial mode); a hand-written one once made over-building blocking.
-  `Truth-check sub-agents get the fixed brief from super-review → "Adversarial mode", verbatim. After collecting, reclass any Over-engineering Blocker to Should fix; it never decides merge or bounce.`,
   // Merge policy + migrations live in the gate (run.md → Merge protocol step 5).
   `Merge only via super-board-merge-gate.sh. Exit 7 = merge_policy says a human merges (money/auth/schema/size): Blocked with the 🙋 template quoting its human-gate lines; To unblock = merge it yourself, or comment done to approve.`,
   `Exit 8 = 🙋 needs you (migration for a DB the robot may not touch, failed migrate, declared human step): Blocked with the 🙋 template, exact commands from its needs-you lines, label needs-you.`,
@@ -144,7 +145,7 @@ const SKILLS_CHECK = (cards, lane) => [
   `Load the exact resolved_path files. Only declared fallback IDs are allowed. Before using a conditional/custom helper repeat this CLI with --require <exact-name>.`,
 ].join('\n')
 
-const lanePrompt = (lane, card) => [
+const lanePrompt = (lane, card, extra = []) => [
   SKILLS_CHECK([card], lane),
   READ_FAILURE,
   `Run ${LANE[lane].skill} on issue #${card.number} ("${card.title}") for a super-board workflow wave.`,
@@ -154,6 +155,7 @@ const lanePrompt = (lane, card) => [
   BOARD_IO(),
   `Commits, PR title, PR body blocks, comments: .claude/skills/super-board/references/writing-standard.md. Rewrite only your own PR body blocks, with .claude/bin/super-board-pr-body.sh.`,
   ...(lane === 'review' ? REVIEW_MEMORY : []),
+  ...extra,
   ...(lane === 'qa' && card.status === 'Ready'
     ? [`This card is labelled qa: it skips Building. Move it Ready → QA yourself, create the issue branch from the base branch, and test what is already there (run.md → "qa cards").`]
     : []),
@@ -184,13 +186,13 @@ const tierFor = (cls) => (cls ? ladder[cls.complexity] : undefined)
 // The classify router writes no code — haiku is fine except on --high runs.
 const classifyModel = (input.tier || 'medium') === 'high' ? 'sonnet' : 'haiku'
 
-const runLane = async (lane, card, model, history) => {
+const runLane = async (lane, card, model, history, extra = []) => {
   if (halted) {
     const result = { status: 'halted', column: card.status, detail: 'run halted; preserve work and repair the reported readiness or evidence problem' }
     history.push({ lane, ...result })
     return result
   }
-  const r = await agent(lanePrompt(lane, card), {
+  const r = await agent(lanePrompt(lane, card, extra), {
     label: `${lane}:#${card.number}`,
     phase: LANE[lane].phase,
     schema: STAGE_SCHEMA,
@@ -201,6 +203,69 @@ const runLane = async (lane, card, model, history) => {
   history.push({ lane, ...result })
   return result
 }
+
+// Truth check (super-review → "Adversarial mode"). A lane agent has no tool that starts
+// sub-agents, so a Reviewer told to "spawn 2 sub-agents" ran both roles inline in its own
+// context. The wave starts each role as its own agent before the review lane and hands the
+// results to the Reviewer, which uses them at its step 6 and never runs the check itself.
+// The roles write nothing.
+const TRUTH_ROLES = [
+  { role: 'Code-grounder', key: 'code-grounder',
+    job: 'verify every file:line the PR cites still exists and does what the PR claims.' },
+  { role: 'Historian', key: 'historian',
+    job: 'git blame the changed lines; look for ADRs, prior incidents, reverted attempts.' },
+]
+const TRUTH_SCHEMA = {
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['checked', 'insufficient_data', 'skipped', 'halted'] },
+    confidence: { type: 'integer', minimum: 0, maximum: 100 },
+    headSha: { type: 'string' },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          class: { type: 'string' },
+          severity: { type: 'string' },
+          where: { type: 'string' },
+          line: { type: 'string' },
+        },
+        required: ['class', 'severity', 'line'],
+      },
+    },
+    detail: { type: 'string' },
+  },
+  required: ['status', 'detail'],
+}
+const truthPrompt = (t, card) => [
+  READ_FAILURE,
+  `You are the ${t.role} in an adversarial truth-check of the open PR for issue #${card.number} ("${card.title}"), for a super-board workflow wave. Config: ${input.configPath}.`,
+  `You write nothing: no worktree, no checkout, no commit, no comment, no label, no board move. Read only.`,
+  `Gate first: read truth_gate from the config (unset = non-trivial). off → status skipped. non-trivial → go on only when the merge-base diff has at least 10 changed lines or the issue carries a security, migration, payments or auth label; otherwise status skipped.`,
+  `Find the PR: its head branch starts with issue-${card.number}-. Fetch that branch, never check it out, and take the diff as git diff origin/<base_branch>...<PR head sha>. Return that sha as headSha.`,
+  `Fill the fixed brief in .claude/skills/super-review/SKILL.md → "Adversarial mode" verbatim — role ${t.role}, job "${t.job}", ACs = the issue's Acceptance Criteria, Diff = that diff, Builder's summary = the PR body's Solution block — and follow it as your instructions.`,
+  `Return its findings and confidence (0-100) with status checked. Over its gh-call budget → status insufficient_data, no confidence.`,
+].join('\n')
+// Both roles at once; a role that returns nothing, or fails, reaches the Reviewer as `missing`.
+const truthCheck = async (card) => {
+  const got = await Promise.all(TRUTH_ROLES.map((t) => agent(truthPrompt(t, card), {
+    label: `truth:${t.key}:#${card.number}`,
+    phase: 'Truth check',
+    schema: TRUTH_SCHEMA,
+  }).catch(() => null)))
+  const results = TRUTH_ROLES.map((t, i) => ({ role: t.role,
+    ...(got[i] || { status: 'missing', detail: 'truth-check agent returned no result' }) }))
+  if (results.some((r) => r.status === 'halted')) halted = true
+  return results
+}
+const truthLines = (results) => [
+  `Truth check: the wave already ran it as separate agents, one per role (Code-grounder, Historian); their results are below. Never run it inline and never start your own sub-agents for it.`,
+  `Use them at step 6 by the rules in super-review → "Adversarial mode": reclass any Over-engineering Blocker to Should fix (it never decides merge or bounce), re-score a confidence lowered only for over-building, then take the MINIMUM against truth_threshold. insufficient_data follows that section too.`,
+  `A role whose status is missing, or whose headSha is not the head you review → do not merge and do not block: leave the card in Review, status=failed, truthCheck "missing"; the next wave runs the check again. Both skipped → the gate did not trigger: truthCheck "skipped-by-gate".`,
+  `Otherwise set truthCheck "separate-agents" and put "truth <min>/100 (separate agents)" in detail and in your report.`,
+  `Truth-check results: ${JSON.stringify(results)}`,
+]
 
 // Builder pre-flight (run.md → "Builder pre-flight"). Before ANY Ready card
 // reaches runLane('build'), a fresh cheap agent asks: already merged? already
@@ -286,6 +351,15 @@ const preflightExit = (card) => {
   }
 }
 
+// Agents per card. A card entering at Ready (bug, feature or no label) starts at most
+// AGENTS_PER_CARD: classify 1, build 1, qa 1, truth check 2 (one per TRUTH_ROLES entry),
+// review 1. Pre-flight adds 1 agent per batch of PREFLIGHT_BATCH Ready cards, shared.
+// Fewer when the card enters later: a Ready `qa` card skips build (5), a QA card starts
+// qa + truth + review (4), a Review card truth + review (3). A lane that does not advance
+// ends the chain, so these are ceilings.
+const AGENTS_PER_CARD = 1 + 1 + 1 + TRUTH_ROLES.length + 1
+log(`agents per card: at most ${AGENTS_PER_CARD} (classify 1, build 1, qa 1, truth check ${TRUTH_ROLES.length}, review 1) + pre-flight 1 per ${PREFLIGHT_BATCH} Ready cards`)
+
 const results = await pipeline(
   input.cards,
   // Stage 1: classify cards entering at Ready (router for model tiering)
@@ -333,9 +407,11 @@ const results = await pipeline(
       at = 'Review'
     }
     if (at === 'Review') {
+      // Truth-check roles first, as their own agents, then the Reviewer with their results.
       // Reviewer always on session model. No lane-level serialisation: the merge
       // gate holds the mutex for the merge alone (see the note above).
-      await runLane('review', card, undefined, history)
+      const truth = halted ? [] : await truthCheck(card)
+      await runLane('review', card, undefined, history, truthLines(truth))
     }
     return { number: card.number, history }
   }
@@ -352,6 +428,7 @@ const summary = results.filter(Boolean).map((r) => {
     detail: last.detail,
     prUrl: last.prUrl || null,
     priorFindings: last.priorFindings || null,
+    truthCheck: last.truthCheck || null,
     lanesRun: r.history.map((h) => `${h.lane}:${h.status}`).join(' → ') || 'none',
   }
 })
