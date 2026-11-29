@@ -347,7 +347,7 @@ Record uncovered/stale optional coverage alongside ordinary issue AC checks.
 4c. **Security pass** (super-qa → "Security pass (every PR)"): run `pr-security-review` on the PR's diff against its base. Each kept finding is a failing check → Fail (step 7) with a `[builder]` thread on its file:line. Skill missing → Block.
 5. Run the tests. Capture evidence to `docs/super-board/runs/issue-<N>-qa-v<N>/`. For UI/visual ACs, capture screenshots at the standard viewports (1920×1080 desktop, 1024×768 tablet, 375×667 mobile). Commit the screenshots to the issue branch BEFORE writing the comment (the markdown image URLs depend on the files being present on the branch).
 6. **Pass** → commit test files + screenshots to same branch + push → tick the `ac` block with proof lines, write `visual` for UI, append a `history` row, rewrite `status` → `[qa] [report] ✅` PR comment with results + evidence path **+ inline screenshot embeds** (see "Screenshot embed format" below) → issue comment with the SAME inline screenshot embeds → move card QA → Review. Clean up worktree.
-7. **Fail** → leave failing ACs unchecked with the reason, append a `history` row, rewrite `status` → `[qa] [report] ❌` PR comment with per-AC expected/actual + repro file:line + evidence path + "what fixed should look like" **+ inline screenshot embeds of the broken state** → issue comment with the same inline screenshots (showing what's wrong) → increment rebuild counter → move card QA → Ready (label `loop:rebuild-N`). Clean up worktree.
+7. **Fail** → leave failing ACs unchecked with the reason, append a `history` row, rewrite `status` → `[qa] [report] ❌` PR comment with per-AC expected/actual + repro file:line + evidence path + "what fixed should look like" **+ inline screenshot embeds of the broken state** → issue comment with the same inline screenshots (showing what's wrong) → increment rebuild counter → move card QA → Ready (label `loop:rebuild-N`); the issue comment ends with the card's release line (block-template.md → "Leaving Blocked"). Clean up worktree.
 
 #### Screenshot embed format (mandatory on every QA exit — added 2026-05-22)
 
@@ -382,6 +382,9 @@ If a screenshot file is >5MB, downscale to ≤1920px wide before committing; Git
 7. Update `ac`, `history`, `status`; post `[qa] [report]` PR + issue comments. Move QA → Review. Clean up worktree.
 
 ### Reviewer
+
+Every comment that moves the card to Ready, from any step below, ends with the card's release line
+(block-template.md → "Leaving Blocked").
 
 1. Worktree `.claude/worktrees/issue-<N>-review/` from current state of `issue-<N>-<slug>`.
 2. **Gate 1** — scan PR threads and their replies. [PR author notes](pr-author-notes.md)
@@ -686,6 +689,7 @@ function. Three cards lost a wave to a mechanical edit.
 [ ] label the issue `loop:rebase`
 [ ] move the card Review → Ready  (NOT Blocked)
 [ ] comment on the PR: which files conflicted, or which verify command failed, and its output
+[ ] comment on the issue, ending with the card's release line (block-template.md → "Leaving Blocked")
 ```
 
 The Builder picks it up as an ordinary pass, routes `mattpocock-skills:resolving-merge-conflicts`,
@@ -723,6 +727,9 @@ Before planning any wave, `super-board-wave-plan.sh` reports five lists the orch
 - **`flag`** — cards whose `## Blocked by` section could not be parsed. Leave them where they are
   and comment asking for the line to be fixed, quoting the `why`. Never guess: a card treated as
   free on an unreadable line gets built against a base that does not have what it needs.
+
+Every comment that moves a `sweep`, `resume` or `refreshApproval` card out of `Blocked` ends with
+the card's release line (block-template.md → "Leaving Blocked").
 
 **Why the sweep exists.** `Blocked` used to be terminal. A card parked naming the issue it waited
 for, that issue later merged, and nothing ever read the note back — the run's own done-condition
