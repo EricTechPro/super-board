@@ -102,7 +102,8 @@
 #   migrations:   { globs, allowed_envs, target_env, commands: {<env>: cmd},
 #                   human_steps }
 #
-# Detection reads the PR's labels, changed paths and the diff's ADDED lines
+# Detection reads the PR's labels, the labels of every issue it closes, its
+# changed paths and the diff's ADDED lines
 # (keywords, case-insensitive). The policy is checked before verification — a
 # card a human will merge does not need the gate's build proof spent on it —
 # and migrations run after verification, inside the lock, right before the
@@ -230,7 +231,8 @@ else
 fi
 
 # ---- merge policy + migration plan ----------------------------------------
-# One read of the PR's labels, paths, size and body plus its diff, classified by
+# One read of the PR's labels, paths, size and body, the labels of the issues it
+# closes, and its diff, classified by
 # super-board-merge-policy.py (beside this script). Unreadable → human: a policy
 # the gate cannot evaluate must not default to "merge".
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -238,6 +240,26 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 META=$(mktemp); DIFF=$(mktemp)
 python3 "$GITHUB_READ" --kind metadata -- pr view "$PR" ${REPO:+--repo "$REPO"} --json labels,files,additions,deletions,changedFiles,body > "$META"
 python3 "$GITHUB_READ" --kind diff --meta "$META" -- pr diff "$PR" ${REPO:+--repo "$REPO"} > "$DIFF"
+# The ticket's labels count as the PR's. A lane labels the issue `auth` or `money`
+# and rarely copies the label to the PR, so an `auth` ticket's PR with no labels and
+# no auth path merged without the owner. The closed issues are the PR's
+# closing references plus its branch's `issue-<N>-` prefix. Unreadable → human.
+link_issue_labels() {
+  local links nums n one acc='[]'
+  links=$(python3 "$GITHUB_READ" --kind json -- pr view "$PR" ${REPO:+--repo "$REPO"} --json closingIssuesReferences,headRefName) || return 1
+  # One space-separated line with no newline: jq on Windows ends lines with CRLF.
+  nums=$(echo "$links" | jq -j '([.closingIssuesReferences[]?.number]
+      + [.headRefName | capture("^issue-(?<n>[0-9]+)-")? | .n | tonumber]) | unique | map(tostring) | join(" ")') || return 1
+  for n in $nums; do
+    one=$(python3 "$GITHUB_READ" --kind json -- issue view "$n" ${REPO:+--repo "$REPO"} --json labels) || return 1
+    acc=$(echo "$one" | jq -c --argjson acc "$acc" --argjson n "$n" '$acc + [.labels[] | {issue: $n, name: .name}]') || return 1
+  done
+  jq --argjson l "$acc" '. + {linkedIssueLabels: $l}' "$META" > "$META.linked" && mv "$META.linked" "$META"
+}
+link_issue_labels || {
+  python3 "$GITHUB_READ" --check || exit $?
+  echo "human-gate: policy — could not read the labels of the issues this PR closes"
+  say "linked issue labels unreadable — a human merges this one"; exit 7; }
 PLAN=$(python3 "$HERE/super-board-merge-policy.py" --config "$CONFIG" --meta "$META" --diff "$DIFF") || {
   echo "human-gate: policy — could not classify the PR (unreadable metadata)"
   say "merge policy could not be evaluated — a human merges this one"; exit 7; }
@@ -327,6 +349,7 @@ if [ "$APPROVED" = true ]; then
   # Code remains pinned; body-declared human steps and config can change without
   # a commit. Reclassify them too instead of reusing the old approval scope.
   python3 "$GITHUB_READ" --kind metadata -- pr view "$PR" ${REPO:+--repo "$REPO"} --json labels,files,additions,deletions,changedFiles,body > "$META"
+  link_issue_labels || { python3 "$GITHUB_READ" --check || exit $?; say "human approval scope could not be refreshed"; exit 7; }
   PLAN=$(python3 "$HERE/super-board-merge-policy.py" --config "$CONFIG" --meta "$META" --diff "$DIFF") || {
     say "human approval scope could not be refreshed"; exit 7; }
   approval_check

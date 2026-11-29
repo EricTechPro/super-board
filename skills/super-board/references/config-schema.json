@@ -154,8 +154,8 @@
       "**/*.min.js", "**/*.min.css", "**/*.map", "**/*.pb.go", "**/*_pb2.py",
       "**/__snapshots__/**", "**/*.snap"
     ],
-    // ALWAYS human, whatever `default` says. A PR matching ANY label, path glob
-    // or keyword (case-insensitive, searched in the diff's ADDED lines only) of
+    // ALWAYS human, whatever `default` says. A PR matching ANY label (its own, or
+    // one on an issue it closes), path glob or keyword (case-insensitive, searched in the diff's ADDED lines only) of
     // a category exits the gate 7: no merge, card → Blocked 🙋 (the human merges
     // it, or comments "done" to approve and the next wave merges).
     // Setting this key replaces the whole default set; {} turns it off.

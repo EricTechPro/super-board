@@ -129,6 +129,12 @@ case "$1 $2" in
       if grep -q '^pr merge' "$GH_LOG"; then state="${STUB_STATE_AFTER:-OPEN}"; oid="${STUB_OID_AFTER:-$STUB_OID}"; fi
       jq -n --arg state "$state" --arg head "$oid" '{state:$state,headRefOid:$head,mergeCommit:(if $state=="MERGED" then {oid:$head} else null end)}'; exit 0 ;;
     esac
+    case "$*" in *closingIssuesReferences,headRefName*)
+      [ "${STUB_LINKS_FAIL:-0}" = 0 ] || exit 1
+      links='{"closingIssuesReferences":[],"headRefName":"feat"}'
+      printf '%s
+' "${STUB_LINKS:-$links}"; exit 0 ;;
+    esac
     case "$*" in *labels*)
       if [ -n "${STUB_META_AFTER:-}" ] && [ -f "$STUB_VERIFIED" ]; then printf '%s\n' "$STUB_META_AFTER"; exit 0; fi
       if [ -n "${STUB_META:-}" ]; then printf '%s\n' "$STUB_META"; else echo '{"files":[],"labels":[],"body":"","additions":0,"deletions":0,"changedFiles":0}'; fi
@@ -136,6 +142,8 @@ case "$1 $2" in
     oid="$STUB_OID"; grep -q '^pr merge' "$GH_LOG" && oid="${STUB_OID_AFTER:-$STUB_OID}"
     echo "feat $oid" ;;
   "pr merge") exit "${STUB_MERGE_RC:-0}" ;;
+  "issue view") none='{"labels":[]}'; printf '%s
+' "${STUB_ISSUE:-$none}" ;;
   "pr diff")
     [ "${STUB_DIFF_FAIL:-0}" = 0 ] || exit 1
     if [ -n "${STUB_DIFF:-}" ]; then printf '%b' "$STUB_DIFF"; exit 0; fi
@@ -269,6 +277,21 @@ RC=0; OUT=$(STUB_OID="$SHA" STUB_META="$(meta money src/x.ts)" gate --expect-hea
 [ "$RC" -eq 7 ] || fail "a money label should exit 7, got $RC"
 echo "$OUT" | grep -q "^human-gate: money — label money" || fail "exit 7 must name the category, got: $OUT"
 grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted on a human-gated PR"
+teardown
+
+# 14b — an `auth` label on the issue the PR closes gates the PR too, found from
+#       the closing references or the branch's issue-<N>- prefix; a linked-issue
+#       read that keeps failing halts the run instead of merging.
+head_setup
+RC=0; OUT=$(STUB_OID="$SHA" STUB_LINKS='{"closingIssuesReferences":[{"number":41}],"headRefName":"feat"}'   STUB_ISSUE='{"labels":[{"name":"auth"}]}' STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" 2>/dev/null) || RC=$?
+[ "$RC" -eq 7 ] || fail "an auth label on the closed issue should exit 7, got $RC"
+echo "$OUT" | grep -q "^human-gate: auth — label auth on issue #41" || fail "exit 7 must name the linked issue, got: $OUT"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted when the closed issue is human-gated"
+RC=0; STUB_OID="$SHA" STUB_LINKS='{"closingIssuesReferences":[],"headRefName":"issue-41-x"}'   STUB_ISSUE='{"labels":[{"name":"money"}]}' STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 7 ] || fail "a money label on the branch's issue should exit 7, got $RC"
+RC=0; SB_GITHUB_RETRY_DELAY=0 STUB_OID="$SHA" STUB_LINKS_FAIL=1 STUB_META="$(meta "" src/x.ts)" gate --expect-head "$SHA" >/dev/null 2>&1 || RC=$?
+[ "$RC" -eq 79 ] || fail "a failed linked-issue read must halt the run (79), got $RC"
+grep -q '^pr merge' "$GH_LOG" && fail "no merge may be attempted when linked issues are unreadable"
 teardown
 
 # 15 — an auth path, by glob; merge_policy.default human; a diff over auto_max_lines.
