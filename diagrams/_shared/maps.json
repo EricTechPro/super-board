@@ -34,6 +34,18 @@
   "kind": "map"
  },
  {
+  "id": "stitch",
+  "label": "Stitch map",
+  "short": "Stitch",
+  "path": "stitch/",
+  "dir": "stitch",
+  "blurb": "25 Stitch skills (9 Official plugin + 16 stitch-skills) in 5 stages, from foundation to build. Click one for how it works.",
+  "thumb": "assets/stitch.png",
+  "nav": true,
+  "logo": "assets/logos/stitch.png",
+  "kind": "map"
+ },
+ {
   "id": "pstack",
   "label": "pstack map",
   "short": "pstack",

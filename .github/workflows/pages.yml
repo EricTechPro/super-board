@@ -7,6 +7,7 @@ name: pages
 #   /skill-map/examples/ diagrams/visual/examples/ (/visual example pages + thumbnails)
 #   /onboarding/         diagrams/onboarding/index.html (setup simulator)
 #   /impeccable/         diagrams/impeccable/index.html
+#   /stitch/             diagrams/stitch/index.html
 #   /pstack/             diagrams/pstack/index.html
 #   /mattpocock/         diagrams/mattpocock/index.html
 #   /security-audit/     diagrams/security-audit/index.html
@@ -38,13 +39,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: assemble site
         run: |
-          mkdir -p _site/assets _site/skill-map _site/onboarding _site/impeccable _site/pstack _site/mattpocock _site/security-audit _site/sdlc-template _site/writing-standard
+          mkdir -p _site/assets _site/skill-map _site/onboarding _site/impeccable _site/stitch _site/pstack _site/mattpocock _site/security-audit _site/sdlc-template _site/writing-standard
           cp diagrams/index.html _site/index.html
           cp diagrams/assets/*.png _site/assets/
           cp diagrams/visual/skill-map.html _site/skill-map/index.html
           cp -R diagrams/visual/examples _site/skill-map/examples
           cp diagrams/onboarding/index.html _site/onboarding/index.html
           cp diagrams/impeccable/index.html _site/impeccable/index.html
+          cp diagrams/stitch/index.html _site/stitch/index.html
           cp diagrams/pstack/index.html _site/pstack/index.html
           cp diagrams/mattpocock/index.html _site/mattpocock/index.html
           cp diagrams/security-audit/index.html _site/security-audit/index.html
