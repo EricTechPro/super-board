@@ -1,0 +1,42 @@
+.showPaths > :is(.sm-sub,.sm-hero,h2,.sm-order,.sm-foot){display:none}
+#routes button{font:inherit;color:inherit;cursor:pointer}
+#routes button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+.pathActions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+#routes [data-copy]{background:none;border:0;padding:7px 16px;border-radius:7px;font-weight:600}
+#routes [data-copy]{background:var(--fg);color:var(--bg)}
+.pathboard{border:1px solid var(--line);border-radius:16px;background:radial-gradient(color-mix(in srgb,var(--muted) 15%,transparent) .9px,transparent 1px) 0 0/17px 17px var(--bg2);padding:0 24px}
+.pathboard p,.pathboard footer{color:var(--muted);margin:0;padding:17px 0;font-size:14px}
+.pathboard section{display:grid;grid-template-columns:165px 1fr;gap:16px;align-items:center;border-top:1px solid var(--line);padding:26px 0}
+#routes header h2{font-size:21px;line-height:1.18;margin:6px 0;letter-spacing:-.03em}
+#routes small{font:700 12px var(--mono);letter-spacing:.05em;color:var(--tone)}
+.chain{display:flex;gap:12px}
+#routes .chain button{position:relative;text-align:left;flex:1;min-width:0;max-width:300px;padding:13px;background:var(--card);border-radius:11px;border:1px solid color-mix(in srgb,var(--tone) 45%,var(--line));box-shadow:0 3px 0 color-mix(in srgb,var(--tone) 12%,transparent);display:flex;flex-direction:column;gap:7px}
+#routes .chain button:hover{background:color-mix(in srgb,var(--tone) 7%,var(--card));border-color:var(--tone)}
+.chain b{font:700 14px/1.35 var(--mono);color:var(--tone);overflow-wrap:anywhere}
+.chain span{font-size:14px;line-height:1.35}
+#routes dialog{margin:auto;width:min(540px,94vw);max-height:90dvh;border:1px solid var(--line);border-radius:16px;padding:26px;color:var(--fg);background:var(--card)}
+#routes dialog::backdrop{background:#08152a77;backdrop-filter:blur(3px)}
+#routes .pathClose{float:right;font-size:23px;border:0;background:var(--bg2);border-radius:50%;width:36px;height:36px}
+#routes dialog h2{font:700 22px var(--mono);overflow-wrap:anywhere;margin:8px 0;color:var(--tone)}
+#routes dialog h3{font-size:15px;margin:20px 0 5px}
+#routes dialog p{margin:0}
+#routes pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg2);padding:16px;border-radius:10px;font:14px/1.55 var(--mono);margin:8px 0 18px;user-select:text}
+@media(max-width:1280px){.pathboard section{grid-template-columns:1fr;gap:12px;padding:18px 0}.pathboard header{display:flex;gap:12px;align-items:center}.chain{gap:12px}}
+@media(max-width:920px){.pathboard{padding:0 16px}.chain{flex-direction:column}#routes .chain button{width:100%;max-width:none;gap:4px}}
+
+#routes .pathActions{justify-content:space-between;margin-top:20px}
+#routes .pathActions h3{margin:0}
+#routes [data-copy]{font-size:13px}
+#routes pre strong{color:var(--tone)}
+#routes summary{cursor:pointer;font-weight:600;color:var(--tone);padding:8px 0}
+#routes details{border-top:1px solid var(--line)}
+#routes [role=status]:not(:empty){display:block;margin-top:8px;color:var(--tone)}
+
+.pathboard section.hasBuild{grid-template-columns:165px 1fr;gap:10px 16px}
+.hasBuild header{grid-row:1 / 5}
+.hasBuild > strong{color:var(--muted);font-size:13px}
+.hasBuild .chain button{max-width:none}
+@media(max-width:1280px){
+  .pathboard section.hasBuild{grid-template-columns:1fr}
+  .hasBuild header{grid-row:auto}
+}

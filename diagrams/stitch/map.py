@@ -2,6 +2,7 @@
 import html, json, re
 from data import *
 import gen
+from pathlib import Path
 
 e = html.escape
 commands = {c[0]: c for c in C}
@@ -90,6 +91,8 @@ svg.map text{font-family:inherit;fill:var(--fg)}
 )
 
 def build():
+    base = Path(__file__).parent
+    paths = json.loads((base / "paths.json").read_text())
     words = {cid: " ".join([commands[cid][1], TRIG[cid], ONE[cid], DEF[cid], PACK[cid]]) for cid in commands}
     search = {cid: words[cid] for cid in commands}
     for group, title, subtitle, ids in STAGES:
@@ -110,13 +113,13 @@ def build():
     ]
     return dict(
         key="stitch",
-        title="Stitch map",
-        version="25 skills",
+        title="Stitch skill paths",
+        version=f"{len(paths)} paths · {sum(len(path['steps']) for path in paths)} cards",
         subtitle="9 official Stitch Design plugin skills + 16 <code>stitch-skills</code> commands, routed from <code>stitch-plugin</code>. Read left to right, then tap anything to see how it works.",
         svg=gen.svg,
         mapw=gen.MAPW,
-        css=PAGECSS,
-        js=js,
+        css=PAGECSS + (base / "paths.css").read_text(),
+        js=js + "\n" + (base / "paths.js").read_text().replace("/*PATHS*/", json.dumps(paths)),
         order=order,
         filter=None,
         legend="",

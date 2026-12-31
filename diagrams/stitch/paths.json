@@ -1,0 +1,130 @@
+[
+  {
+    "title": "Design from scratch",
+    "steps": [
+      {
+        "skill": "enhance-prompt",
+        "goal": "If your idea is vague",
+        "when": "Start with a rough idea. Skip this if you already have a clear brief.",
+        "prompt": "Turn Daymark, a habit tracker for busy students, into a mobile web screen brief. Prioritize checking off habits and seeing weekly progress.",
+        "output": "A screen brief for /taste-design or /generate-design",
+        "format": "Turn [product idea] for [audience] into a [platform] screen brief. Prioritize [main actions]."
+      },
+      {
+        "skill": "taste-design",
+        "goal": "If you need a style",
+        "when": "Start here with your own brief or use the result of /enhance-prompt. Skip if you have a design system.",
+        "prompt": "Use the Daymark brief above. Propose two styles that make today’s habits easy to scan. After I choose, write .stitch/DESIGN.md.",
+        "output": "DESIGN.md for /manage-design-system",
+        "format": "Use [brief or product description]. Propose [number] styles for [visual goal]. After I choose, write .stitch/DESIGN.md."
+      },
+      {
+        "skill": "manage-design-system",
+        "goal": "If you have DESIGN.md",
+        "when": "Apply your existing design rules to a Stitch project.",
+        "prompt": "Preview .stitch/DESIGN.md for Daymark. After approval, apply it to all screens.",
+        "output": "A reusable Stitch theme",
+        "format": "Preview [DESIGN.md path] for [Stitch project]. After approval, apply it to [screens]."
+      },
+      {
+        "skill": "generate-design",
+        "goal": "If you need layouts",
+        "when": "Compare layouts before coding.",
+        "prompt": "Create two Daymark home layouts using the approved theme. Lead with a checklist or calendar. Keep one-tap check-in visible.",
+        "output": "Screen options to choose from",
+        "format": "Create [number] layouts for [screen] using [brief or theme]. Vary [layout element]. Keep [constant]."
+      },
+      {
+        "skill": "react-components",
+        "goal": "If you use React + Vite",
+        "when": "Build a web app from your chosen screen with React and Vite.",
+        "prompt": "Build Daymark home B in React with Vite. Add check-in, undo and local saving. Test at 390px and 1440px.",
+        "output": "A working React screen",
+        "format": "Build [selected Stitch screen] in React with Vite. Implement [interactions]. Test at [viewport widths].",
+        "build": true
+      },
+      {
+        "skill": "shadcn-ui",
+        "goal": "If you want Next.js + shadcn/ui",
+        "when": "Use shadcn/ui components with Next.js or Vite. Name your framework in the prompt.",
+        "output": "A page built with reusable shadcn/ui components",
+        "format": "Build [approved screen] in [Next.js or Vite] with shadcn/ui. Use [components] and match [design system].",
+        "prompt": "Build Daymark Home in Next.js App Router with shadcn/ui. Use Checkbox for habits and Progress for weekly totals. Match .stitch/DESIGN.md and test check-in."
+      },
+      {
+        "skill": "react-vite-dashboard",
+        "goal": "If you need a dashboard",
+        "when": "Build a data dashboard with React, Vite and TanStack Query.",
+        "output": "A dashboard with loading, empty and error states",
+        "format": "Build [screen] in React + Vite. Use TanStack Query for [data source]. Display [metrics].",
+        "prompt": "Build Daymark Weekly Review in React + Vite. Use TanStack Query with mock habit data. Show daily totals and streaks."
+      },
+      {
+        "skill": "react-native",
+        "goal": "If you need iOS or Android",
+        "when": "Turn a mobile Stitch design into native app components.",
+        "output": "React Native components and styles",
+        "format": "Convert [mobile screen] to React Native for [platforms]. Implement [interactions].",
+        "prompt": "Convert Daymark Home to React Native for iOS and Android. Add tap to check in and swipe to undo."
+      }
+    ]
+  },
+  {
+    "title": "Critique & iterate",
+    "steps": [
+      {
+        "skill": "design-critique",
+        "goal": "If you want feedback",
+        "when": "Review before editing. Without the plugin, use the text alone.",
+        "prompt": "Review Daymark home for first-time check-in. Rank three problems and suggest fixes. Do not edit.",
+        "output": "Ranked fixes for /edit-design",
+        "format": "Review [screen] for [user task]. Rank [number] problems and suggest fixes. Do not edit."
+      },
+      {
+        "skill": "edit-design",
+        "goal": "If one area needs work",
+        "when": "Fix one area. With only the GitHub skills, use /generate-design.",
+        "prompt": "On Daymark home, label missed days in the weekly summary. Preserve the checklist and navigation.",
+        "output": "A revised screen for comparison",
+        "format": "On [screen], change [section] to [desired result]. Preserve [unchanged elements]."
+      },
+      {
+        "skill": "generate-design",
+        "goal": "If you need another screen",
+        "when": "Extend the existing design to another screen.",
+        "prompt": "Add Weekly Review to Daymark. Show seven days of progress by habit. Reuse the home screen’s day labels and icons.",
+        "output": "A new screen in the same style",
+        "format": "Add [new screen] to [project]. Show [content]. Reuse [design elements]."
+      },
+      {
+        "skill": "react-components",
+        "goal": "If your Vite UI changed",
+        "when": "Bring design changes into your existing React app.",
+        "prompt": "Sync the summary and Weekly Review into Daymark. Keep saved habits. Verify check-in, refresh and undo.",
+        "output": "Updated components and test results",
+        "format": "Sync [changed screens] into [React app]. Preserve [data or behavior]. Verify [checks]."
+      },
+      {
+        "skill": "shadcn-ui",
+        "goal": "If your shadcn/ui changed",
+        "when": "Update existing components without replacing your framework.",
+        "output": "Updated shadcn/ui components in your app",
+        "format": "Update [components] in [existing framework] to match [revised screen]. Preserve [behavior].",
+        "prompt": "Update the weekly Progress bar in the existing Next.js app to match Daymark’s revised summary. Keep saved habits and check-in logic intact."
+      }
+    ]
+  },
+  {
+    "title": "Design to video",
+    "steps": [
+      {
+        "skill": "remotion",
+        "goal": "If you need a trailer",
+        "when": "You want a short promo for your website or app.",
+        "prompt": "Create a 20-second trailer for Daymark using its Stitch designs. Show a one-tap habit check-in and weekly progress. Deliver one finished MP4.",
+        "output": "One ready-to-share MP4 trailer",
+        "format": "Create a [duration] trailer for [website URL or Stitch project]. Highlight [key features]. Deliver one finished MP4."
+      }
+    ]
+  }
+]
