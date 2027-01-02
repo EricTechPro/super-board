@@ -6,7 +6,9 @@ config, the PR metadata and the diff; no network, no side effects.
 
     super-board-merge-policy.py --config <cfg.json> --meta <pr.json> --diff <file>
 
-`--meta` is `gh pr view --json labels,files,additions,deletions,body`.
+`--meta` is `gh pr view --json labels,files,additions,deletions,body`. The gate adds
+`linkedIssueLabels`, a list of `{"issue": N, "name": label}` for every issue the PR
+closes, before calling this.
 `--diff` is `gh pr diff` (only ADDED lines are searched for keywords).
 
 Stdout, one JSON object:
@@ -33,8 +35,8 @@ Rules, from references/config-schema.json → merge_policy / migrations:
   snapshots) and migration files (migrations.globs) do not count; migration
   lines are reported separately. Per-file counts come from `files[].additions/
   deletions`; without them the PR totals are used.
-- merge_policy.always_human.<category>: any label, path glob or added-line
-  keyword match → human. Categories ship as money, auth, schema; setting
+- merge_policy.always_human.<category>: any label (on the PR or on an issue it
+  closes), path glob or added-line keyword match → human. Categories ship as money, auth, schema; setting
   always_human replaces them all (`{}` turns category gating off).
 - migrations: a changed path matching migrations.globs makes this a migration
   PR. Every env in allowed_envs with a command runs (a command of "-" means the
@@ -127,6 +129,15 @@ def main() -> int:
     diff = open(a.diff, errors="replace").read()
 
     labels = {(l.get("name") or "").lower() for l in meta.get("labels") or []}
+    # A ticket's `auth` or `money` label gates its PR too: lanes label the issue and
+    # rarely copy the label to the PR. Absent means a caller that predates the field.
+    linked = meta.get("linkedIssueLabels", [])
+    if not isinstance(linked, list) or not all(
+        isinstance(x, dict) and type(x.get("issue")) is int and isinstance(x.get("name"), str)
+        for x in linked
+    ):
+        return 2
+    issue_labels = {x["name"].lower(): x["issue"] for x in linked}
     paths = [f.get("path") or "" for f in meta.get("files") or []]
     added = "\n".join(l[1:] for l in diff.splitlines()
                       if l.startswith("+") and not l.startswith("+++")).lower()
@@ -168,6 +179,9 @@ def main() -> int:
     for cat, rule in always.items():
         rule = rule or {}
         hit = next((f"label {l}" for l in rule.get("labels") or [] if l.lower() in labels), None)
+        if not hit:
+            hit = next((f"label {l} on issue #{issue_labels[l.lower()]}"
+                        for l in rule.get("labels") or [] if l.lower() in issue_labels), None)
         if not hit:
             hit = next((f"path {p} (matches {g})" for p in paths
                         for g in [matches(p, rule.get("paths"))] if g), None)

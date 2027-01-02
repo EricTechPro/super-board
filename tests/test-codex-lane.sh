@@ -178,14 +178,16 @@ done <<'BAD'
 {"status":"advanced","column":"QA","detail":"d","prUrl":null,"priorFindings":null}
 {"status":"advanced","column":"QA","detail":"d","prUrl":null,"branch":["b"],"priorFindings":null}
 {"status":"done","column":"QA","detail":"d","prUrl":null,"branch":null,"priorFindings":null}
+{"status":"advanced","column":"QA","detail":"d","prUrl":null,"branch":null,"priorFindings":null}
+{"status":"advanced","column":"QA","detail":"d","prUrl":null,"branch":null,"priorFindings":null,"truthCheck":"inline"}
 ["status","advanced"]
 BAD
 while IFS= read -r GOOD; do
   SB_CODEX_TEST_RESULT="$GOOD" lane build --codex >"$T/out" || fail "valid result must exit 0: $GOOD"
   [ "$(cat "$T/out")" = "$(jq -c . <<<"$GOOD" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)))')" ] || fail "valid result must print unchanged: $GOOD"
 done <<'GOOD'
-{"status":"advanced","column":"QA","detail":"d","prUrl":null,"branch":null,"priorFindings":null}
-{"status":"advanced","column":"QA","detail":"d","prUrl":"https://github.com/o/r/pull/2","branch":"sb/1","priorFindings":{"fixed":2,"notFixed":0,"noLongerApplies":1}}
+{"status":"advanced","column":"QA","detail":"d","prUrl":null,"branch":null,"priorFindings":null,"truthCheck":null}
+{"status":"advanced","column":"QA","detail":"d","prUrl":"https://github.com/o/r/pull/2","branch":"sb/1","priorFindings":{"fixed":2,"notFixed":0,"noLongerApplies":1},"truthCheck":"missing"}
 GOOD
 
 CARDS='[{"number":1,"status":"Ready"},{"number":2,"status":"Ready","labels":["qa"]},{"number":3,"status":"QA"},{"number":4,"status":"Review"}]'

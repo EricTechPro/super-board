@@ -75,15 +75,18 @@ CLOSED=$(python3 "$HERE/super-board-github-read.py" --kind issues-closed -- issu
 CARDS="[]"
 [ -n "$INFLIGHT" ] && CARDS=$(cat "$INFLIGHT")
 
-TARGETS="[]"
+TARGETS=""
 for n in ${ISSUES//,/ }; do
   one=$(python3 "$HERE/super-board-github-read.py" --kind issue -- issue view "$n" --repo "$REPO" --json number,title,body ) || exit $?
-  TARGETS=$(jq -c --argjson one "$one" '. + [$one]' <<<"$TARGETS")
+  TARGETS+="$one"$'\n'
 done
+TARGETS=$(printf '%s' "$TARGETS" | jq -sc .)
 
-jq -n --argjson targets "$TARGETS" --argjson merged "$MERGED" --argjson open "$OPEN" \
-      --argjson closed "$CLOSED" --argjson cards "$CARDS" --arg files "$FILES" \
-      --argjson th "$THRESHOLD" '
+# The payloads reach jq on stdin, never as --argjson: 100 merged PR bodies and 100 open PRs
+# with their files outgrow the command line (Windows caps it near 32 KB), jq fails with
+# "Argument list too long", and the pre-flight goes blind.
+printf '%s\n' "$TARGETS" "$MERGED" "$OPEN" "$CLOSED" "$CARDS" |
+jq -n --arg files "$FILES" --argjson th "$THRESHOLD" '
   def stop: ["the","and","for","with","from","into","when","that","this","add","fix","make","use","should","not","are","can","new"];
   def toks: ascii_downcase | [scan("[a-z0-9]+")] | map(select(length > 2)) | . - stop | unique;
   def sim($a; $b): ($a | toks) as $x | ($b | toks) as $y
@@ -102,7 +105,8 @@ jq -n --argjson targets "$TARGETS" --argjson merged "$MERGED" --argjson open "$O
         | ([ $t | to_entries[] | select(.value | test("^##[ \t]")) | .key ] | first) as $e
         | (if $e == null then $t else $t[:$e] end) | any(.[]; test("^[ \t]*[-*][ \t]+\\S")) end;
 
-  [ $targets[] | . as $i | $i.number as $n
+  [inputs] as [$targets, $merged, $open, $closed, $cards]
+  | [ $targets[] | . as $i | $i.number as $n
     | ($i | fps) as $myfp
     | (if $files == "" then ($i | paths) else ($files / ",") end) as $mine
     # Own branch = this card coming back (rebuild, rebase); never its own duplicate.

@@ -60,6 +60,8 @@ same rule: **prose above for the human, one parseable line below for the loop.**
 - `blocked-by: 32, 91` — this card returns to `Ready` the moment both close. The sweep does it.
 - `blocked-by: -` — nothing on this board clears it. It waits for a person, and the sweep leaves it
   alone. Use this for every `🔐`, `💳`, `🔑`, `🧑`, `🎨` and `🙋` block.
+- `blocked-by: none` — no blockers. Only the release line below writes it; a Block comment never
+  does.
 
 Write the numbers alone. **Never `blocked-by: none — but #26 must merge first`**: a line that says
 none and then names an issue is read as *no blocker* by the sweep and as *one blocker* by a human,
@@ -69,6 +71,26 @@ and the sweep is the one that acts. That exact shape shipped on a real board and
 The same rule governs the issue body's `## Blocked by` section, which is where the sweep looks when
 a card has no block comment yet. Bullets of the form `- #N — why`, or a single `- None.` — nothing
 else parses.
+
+### Leaving Blocked: the release line
+
+The newest `blocked-by:` line wins, and a `blocked-by: -` line outlives its block. After the person
+answers and the card moves on, that `-` is still the newest line, so a card that comes back to
+`Ready` reads as human-gated and the planner never runs it. So every comment that moves a card out
+of `Blocked` (the wave-start sweep, a `resume` or `refreshApproval` move to Review), and every lane
+comment that moves a card to `Ready`, ends with the card's **release line**:
+
+```bash
+tmp=$(mktemp)
+python3 .claude/bin/super-board-github-read.py --kind issue -- issue view <N> --json number,title,body \
+  | jq '[.]' > "$tmp"
+.claude/bin/super-board-deps.sh --from "$tmp" | jq -r '."<N>".releaseLine'
+```
+
+It prints `blocked-by: 32, 91` (the issues in the body's `## Blocked by` section) or
+`blocked-by: none`. A card whose release line names an open issue stays out of the plan until that
+issue closes. `null` means the body's section is unreadable: post no line, and ask in the comment
+for the `## Blocked by` section to be fixed.
 
 A card dropped on purpose uses the same template with the header `[<role>] [report] 🤷 dropped ·
 <reason>`, replaces `Why blocked` with `Why dropped` and `What blocks` with `Why out of scope`, is

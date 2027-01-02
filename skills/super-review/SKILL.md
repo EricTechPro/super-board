@@ -302,7 +302,9 @@ When invoked by super-board (env `SUPER_BOARD_RUN=1` or invocation contains "sup
 - **`qa` card:** review the QA report quality and any test diff; there is no product-code diff.
 
 ### Lifecycle (Reviewer)
-See `.claude/skills/super-board/references/run.md` → Reviewer. Summary of the sub-steps:
+See `.claude/skills/super-board/references/run.md` → Reviewer. Every comment that moves the card
+to Ready ends with its release line (`../super-board/references/block-template.md` → "Leaving
+Blocked"). Summary of the sub-steps:
 
 1. Worktree from current state of `issue-<N>-<slug>`.
 2. **Gate 1 — thread scan.** Read threads and replies. [PR author notes](../super-board/references/pr-author-notes.md)
@@ -356,6 +358,13 @@ two complete builds. In order, no shortcuts:
    leave the card in **Review** with a `[reviewer]` comment naming both shas.
    The gate owns the merge decision (config `merge_policy`, `migrations`):
    - **Exit 9 — verification-readiness.** Halt the run; preserve card, approval, claims, and worktree. Configure `verify_commands` with the owning project's real checks and restart explicitly. No bounce to Build, rebase retry, approval request, or bare merge.
+   - **Exit 11 — a GitHub check failed.** The gate read the check runs on the reviewed
+     head and one failed; stdout carries a `ci-check: <name> — <conclusion> · <url>` line
+     per red check. Card → **QA** with the §4 Block template naming each check and its
+     run link. Nothing merged or migrated.
+   - **Exit 12 — GitHub checks still running.** A check run was not finished when the
+     gate's `--checks-timeout` (default 900 s) ran out. Leave the card in **Review**;
+     the next wave re-runs the gate.
    - **Exit 7 — a human merges.** `merge_policy` matched (money / auth / schema label,
      path or added-line keyword; a diff over `auto_max_lines`, default 400 — "big PR — please
      review"; `default: "human"`). `schema` means destructive only (DROP / TRUNCATE / RENAME);
@@ -385,9 +394,10 @@ two complete builds. In order, no shortcuts:
    (`git merge-base --is-ancestor <sha> origin/<base>`).
 4. Only then: close the issue, move card Review → **Done**, post the ✅ comment citing
    the merge commit sha.
-5. Merge refused (failing checks, conflicts, branch protection) → card Review →
+5. Merge refused by GitHub (conflicts, branch protection) → card Review →
    **Blocked** with the §4 Block template naming the blocker. Never leave it in Review;
    a card left in Review gets re-picked and re-reviewed indefinitely.
+   A failed GitHub check is the gate's exit 11 (→ QA), not this step.
 
 **Invariant:** a card in `Done` has its code on the base branch. The run loop's
 landed-work halt gate reads `Done` as its definition of progress, so a card marked Done
@@ -408,9 +418,16 @@ Activated per `config.truth_gate`:
 - `non-trivial` (default) — diff ≥10 lines OR labels in `{security, migration, payments, auth}` trigger adversarial.
 - `always` — every card.
 
-When activated, spawn 2 sub-agents in parallel:
+When activated, 2 roles run in parallel, each as its own agent:
 - **Code-grounder.** Verify cited file:line still exists and matches claims.
 - **Historian.** `git blame` the changed lines; check for ADRs / prior incidents.
+
+**Who starts them.** In a super-board workflow wave, lane agents have no tool that starts
+sub-agents, so `super-board-wave.js` starts both roles as their own agents before the review
+lane, with this brief, and puts their results in the Reviewer's prompt. The Reviewer uses those
+results and never runs the check inline. A role with no result, or one pinned to another head,
+leaves the card in Review for the next wave. Run standalone, the Reviewer spawns the 2 sub-agents
+itself.
 
 **Use this brief verbatim.** Fill the `<…>` slots; do not reword, add or drop lines. A
 reviewer that wrote its own brief once told the sub-agents over-engineering was blocking,

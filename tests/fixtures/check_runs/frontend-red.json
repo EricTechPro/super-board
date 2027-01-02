@@ -1,0 +1,27 @@
+[
+  {
+    "total_count": 2,
+    "check_runs": [
+      {
+        "id": 1101,
+        "name": "tests",
+        "head_sha": "1111111111111111111111111111111111111111",
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-01-01T10:00:00Z",
+        "completed_at": "2026-01-01T10:08:00Z",
+        "html_url": "https://github.com/acme/widgets/actions/runs/101/job/1101"
+      },
+      {
+        "id": 1102,
+        "name": "frontend",
+        "head_sha": "1111111111111111111111111111111111111111",
+        "status": "completed",
+        "conclusion": "failure",
+        "started_at": "2026-01-01T10:00:00Z",
+        "completed_at": "2026-01-01T10:08:01Z",
+        "html_url": "https://github.com/acme/widgets/actions/runs/102/job/1102"
+      }
+    ]
+  }
+]

@@ -111,6 +111,16 @@
     "runs_dir": "docs/super-board/runs"
   },
 
+  // Optional. `super-board lint` settings (references/lint.md).
+  "lint": {
+    // Lint warns about every dependency chain longer than this many cards
+    // (each card is blocked by the one before it, through its newest
+    // `blocked-by:` comment line or else its `## Blocked by`, so the run builds
+    // them one wave at a time). A whole number, 1 or more. Default 3. A
+    // warning only: it never holds a card or fails lint.
+    "max_chain_depth": 3
+  },
+
   // When `true`, Reviewer marks the PR ready but does NOT squash-merge; a
   // human must click merge. Card auto-moves to Done when the PR is merged
   // externally. Default `false`. Legacy switch: new configs leave it `false`
@@ -154,8 +164,8 @@
       "**/*.min.js", "**/*.min.css", "**/*.map", "**/*.pb.go", "**/*_pb2.py",
       "**/__snapshots__/**", "**/*.snap"
     ],
-    // ALWAYS human, whatever `default` says. A PR matching ANY label, path glob
-    // or keyword (case-insensitive, searched in the diff's ADDED lines only) of
+    // ALWAYS human, whatever `default` says. A PR matching ANY label (its own, or
+    // one on an issue it closes), path glob or keyword (case-insensitive, searched in the diff's ADDED lines only) of
     // a category exits the gate 7: no merge, card → Blocked 🙋 (the human merges
     // it, or comments "done" to approve and the next wave merges).
     // Setting this key replaces the whole default set; {} turns it off.
